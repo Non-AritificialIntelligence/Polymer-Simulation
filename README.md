@@ -12,8 +12,16 @@ This project uses two different numerical approaches for the simulation of the s
 
 ## Features 
 
-Corresponding to our both used procedures, the work is divided into two part. The first part using SCFT is completed and minimizes the free energy to determine the natural length of a lamellar period. The second part is still in progress and uses MCMC to study the diffusion of a single chain. This will reveal insights into the diffusion in different dimensions.
+Corresponding to our both used procedures, the work is divided into two parts. The first part using SCFT is completed and minimizes the free energy to determine the natural length of a lamellar period. An interactive dashboard visualizes the results. The second part is still in progress and uses MCMC to study the diffusion of a single chain. This will reveal insights into the diffusion in different dimensions. 
+
+![Dashboard Demo](images/SCFT_Dashboard.gif)
 
 ## Run Code
 
-* Part 1: Ensure "numpy", "matplotlib.pyplot" and "scipy" are installed. "run_for_var_Nchi()" yields probability distributions for various repulsion strengths. "determine_min_Delta_f()" prints the natural system size.
+* Part 1: Ensure "numpy", "matplotlib.pyplot", "scipy", "pandas" and "sqlite3" are installed. "run_for_var_Nchi()" yields probability distributions for various repulsion strengths. "determine_min_Delta_f()" prints the natural system size.
+
+## Run Power BI Dashboard
+
+* In SCFT.py adjust "Database_Path" to desired path on your local device (line 7)
+* In Power BI similarly adjust "conn" in Python script of data source (or connect otherwise with your preferred method to database)
+* Close & Apply -> Explore Data

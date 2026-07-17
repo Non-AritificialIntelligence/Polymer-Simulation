@@ -1,6 +1,10 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
+import pandas as pd
+import sqlite3
+
+Database_Path = r'C:\Users\clive\Desktop\GitHub\Lamellar Formation in Copolymers\Power BI data.db'
 
 np.random.seed(20)
 
@@ -154,12 +158,14 @@ def quadratic_fit(L_array, L_smooth, Delta_f_values):
 def run_for_var_Nchi():
         
     L = 2
-    Nchi_values = [15, 20, 25]
+    Nchi_values = [20, 25]
     
     # Create a figure with two subplots
     fig1, axes1 = plt.subplots(2, 1, figsize=(8, 6))
     fig2, axes2 = plt.subplots(2, 1, figsize=(8, 6))
     
+    Phi_A_global = []
+    Phi_B_global = []
     p_0_global = []
     p_f_global = []
     
@@ -183,6 +189,8 @@ def run_for_var_Nchi():
         axes2[1].set_ylim(0,1)
         axes2[1].legend()
         
+        Phi_A_global.append(Phi_A_values)
+        Phi_B_global.append(Phi_B_values)
         
         # Initialize lists to store probabilities for A-end (s=0) and junction point (s=f)
         p_0_values = []
@@ -230,6 +238,55 @@ def run_for_var_Nchi():
     
     plt.show()
     
+    # ----------------------------------------------------------
+    # Data pipeline: from Python over SQL to Power BI
+    # ----------------------------------------------------------
+    
+    rows = []           #flat lists
+    
+    for i, Nchi in enumerate(Nchi_values):
+        Phi_A = Phi_A_global[i]
+        Phi_B = Phi_B_global[i]
+        p_0 = p_0_global[i]
+        p_f = p_f_global[i]
+        
+        for j in range(len(x)):
+            rows.append({
+                'L': L,
+                'Nchi': Nchi,
+                'x': x[j],
+                'Phi_A': Phi_A[j],
+                'Phi_B': Phi_B[j],
+                'p_0': p_0[j],
+                'p_f': p_f[j],
+            })
+            
+    df_pipeline = pd.DataFrame(rows)
+    
+    cursor = conn.cursor()
+    
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS SCFT_results (
+            L REAL,
+            Nchi REAL,
+            x REAL,
+            Phi_A REAL,
+            Phi_B REAL,
+            p_0 REAL,
+            p_f REAL
+        )
+    ''')
+    conn.commit()
+    
+    for Nchi in Nchi_values:
+        cursor.execute('DELETE FROM SCFT_results WHERE Nchi = ?', (Nchi,))
+    conn.commit()
+    
+    df_pipeline.to_sql('SCFT_results', conn, if_exists='append', index = False)
+    conn.close()
+    
+    return x, Nchi, Phi_A_global, Phi_B_global, p_0_global, p_f_global
+
 
 
 # Second: run simulation for various system sizes to determine natural system size dependent on minimal free energy
@@ -240,9 +297,12 @@ def determine_min_Delta_f():
     L_array = np.array(L_values)
     L_smooth = np.linspace(L_array.min(), L_array.max(), 200)
 
-    Nchi_values = [15,20,25]
-    Delta_f_values_global = []
+    Nchi_values = [15, 20, 25]
+    Delta_f_global = []
+    Delta_f_smooth_global = []
     plt.figure(figsize=(8, 5))
+    
+    Natural_L_values = []
     
     for i, Nchi in enumerate(Nchi_values):
         
@@ -251,7 +311,7 @@ def determine_min_Delta_f():
             
             x, Phi_A_values, Phi_B_values, omega_a, omega_b, omega_m_new, omega_p_new, Delta_f, q, q_dagger = perform_iteration(L, Nchi)
             Delta_f_values.append(Delta_f)
-            
+
         Natural_L, Delta_f_smooth = quadratic_fit(L_array, L_smooth, Delta_f_values)
         
         color = f'C{i}'
@@ -260,9 +320,12 @@ def determine_min_Delta_f():
         plt.plot(L_smooth, Delta_f_smooth, label = f'$N\chi$ = {Nchi} fit')
         plt.axvline(x=Natural_L, color=color, linestyle='--', alpha=0.6)
         
-        Delta_f_values_global.append(Delta_f_values)
+        Delta_f_global.append(Delta_f_values)
+        Delta_f_smooth_global.append(Delta_f_smooth)
         
         print(f'for $N\chi$ = {Nchi}: natural system size = {Natural_L}')
+        
+        Natural_L_values.append(Natural_L)
         
     plt.grid()
     plt.xlabel('System Size $L$')
@@ -272,12 +335,70 @@ def determine_min_Delta_f():
     plt.subplots_adjust(right=0.75, left=0.1, top=0.9, bottom=0.12)
     plt.show()
     
+    # ----------------------------------------------------------
+    # Unified Data Pipeline: Merging Simulation & Fit Data cleanly for Power BI
+    # ----------------------------------------------------------
+    combined_rows = []
+    
+    for i, Nchi in enumerate(Nchi_values):
+        Delta_f_sim = Delta_f_global[i]
+        Delta_f_smooth = Delta_f_smooth_global[i]
+        
+        # 1. Add the coarse simulation data points
+        for j in range(len(L_values)):
+            combined_rows.append({
+                'L': L_values[j],
+                'Nchi': Nchi,
+                'Delta_f': Delta_f_sim[j],
+                'Delta_f_smooth': None,
+                'Natural_L': Natural_L_values[i]
+            })
+            
+        # 2. Add the 200 smooth fit line points
+        for k in range(len(L_smooth)):
+            combined_rows.append({
+                'L': L_smooth[k],
+                'Nchi': Nchi,
+                'Delta_f': None,
+                'Delta_f_smooth': Delta_f_smooth[k],
+                'Natural_L': Natural_L_values[i]
+            })
+            
+    df_pipeline = pd.DataFrame(combined_rows)
+    
+    cursor = conn.cursor()
+    
+    cursor.execute('DROP TABLE IF EXISTS Delta_f_combined_results')
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS Delta_f_combined_results (
+            L REAL,
+            Nchi REAL,
+            Delta_f REAL,
+            Delta_f_smooth REAL,
+            Natural_L REAL
+        )
+    ''')
+    conn.commit()
+    
+    df_pipeline.to_sql('Delta_f_combined_results', conn, if_exists='append', index=False)
+    conn.close()
+    
+    return L_values, Delta_f_values, Delta_f_smooth, Natural_L_values
 
 
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 # run code
 
+#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+
 if __name__ == '__main__':
     
-    run_for_var_Nchi()
-    determine_min_Delta_f()
+    conn = sqlite3.connect(Database_Path)
+    x, Nchi, Phi_A_global, Phi_B_global, p_0_global, p_f_global = run_for_var_Nchi()
+    
+    conn = sqlite3.connect(Database_Path)
+    L_values, Delta_f_values, Delta_f_smooth, Natural_L_values = determine_min_Delta_f()
+
+
